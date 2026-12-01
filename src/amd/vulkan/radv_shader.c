@@ -3659,6 +3659,29 @@ radv_xclipse_app_dlc(void)
    return v;
 }
 
+/* Compile-time default profile for Xclipse 960 (Galaxy S26), set with -DRADV_XCLIPSE_S26_PROFILE=N
+ * (build.sh: S26_PROFILE=N). 0 = conservative; 1 = SLC + CB/DB L2 + IFPO + no legacy sync;
+ * 2 = profile 1 + vendor PBB + pc_lines 512 + s_delay_alu. Env vars / debug.* props still override. */
+#ifndef RADV_XCLIPSE_S26_PROFILE
+#define RADV_XCLIPSE_S26_PROFILE 0
+#endif
+
+static bool
+radv_xclipse_aco_flag_def(const char *env, const char *prop, bool def)
+{
+   const char *e = getenv(env);
+   if (e && e[0])
+      return e[0] != '0';
+#if DETECT_OS_ANDROID
+   char p[PROP_VALUE_MAX] = {0};
+   if (__system_property_get(prop, p) > 0 && p[0])
+      return p[0] != '0';
+#else
+   (void)prop;
+#endif
+   return def;
+}
+
 static bool
 radv_xclipse_aco_flag(const char *env, const char *prop)
 {
@@ -3703,7 +3726,8 @@ radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const stru
 
    if (compiler_info->hw.gfx11_isa) {
       aco_info->has_vopd = radv_xclipse_aco_flag("RADV_XCLIPSE_VOPD", "debug.radv_xclipse_vopd");
-      aco_info->no_delay_alu = !radv_xclipse_aco_flag("RADV_XCLIPSE_DELAY_ALU", "debug.radv_xclipse_delay_alu");
+      aco_info->no_delay_alu = !radv_xclipse_aco_flag_def("RADV_XCLIPSE_DELAY_ALU", "debug.radv_xclipse_delay_alu",
+                                                          RADV_XCLIPSE_S26_PROFILE >= 2);
       aco_info->no_permlane64 = !radv_xclipse_aco_flag("RADV_XCLIPSE_PERMLANE64", "debug.radv_xclipse_permlane64");
       aco_info->ldsdir_valu_drain = !radv_xclipse_aco_flag("RADV_XCLIPSE_NO_LDS_DRAIN", "debug.radv_xclipse_noldsdrn");
       aco_info->gfx10_global_offsets = !radv_xclipse_aco_flag("RADV_XCLIPSE_OFF13", "debug.radv_xclipse_off13");

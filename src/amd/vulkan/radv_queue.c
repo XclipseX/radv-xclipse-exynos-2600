@@ -749,6 +749,13 @@ radv_xclipse_allows_clear_state(const struct radv_physical_device *pdev)
    return !radv_xclipse_ctxinit_mode(pdev);
 }
 
+/* Compile-time default profile for Xclipse 960 (Galaxy S26), set with -DRADV_XCLIPSE_S26_PROFILE=N
+ * (build.sh: S26_PROFILE=N). 0 = conservative; 1 = SLC + CB/DB L2 + IFPO + no legacy sync;
+ * 2 = profile 1 + vendor PBB + pc_lines 512 + s_delay_alu. Env vars / debug.* props still override. */
+#ifndef RADV_XCLIPSE_S26_PROFILE
+#define RADV_XCLIPSE_S26_PROFILE 0
+#endif
+
 /* CB/DB GL2 cache policy. Default: LRU on Exynos 2600 (Xclipse 960, 4 MB dedicated L2),
  * STREAM writes + NOA reads on earlier Xclipse parts.
  *   RADV_XCLIPSE_CBGL2 / debug.radv_xclipse_cbgl2 = 0/1 overrides. */
@@ -768,7 +775,7 @@ radv_xclipse_cb_gl2(const struct radv_physical_device *pdev)
             val = atoi(v) != 0;
       }
 #endif
-      cached = val >= 0 ? val : 0;
+      cached = val >= 0 ? val : (pdev->info.xclipse_model == AC_XCLIPSE_960 && RADV_XCLIPSE_S26_PROFILE >= 1);
       RADV_LOGI("[XCLIPSE] cache_cb_gl2=%d", cached);
    }
    return cached == 1;
@@ -785,7 +792,7 @@ radv_xclipse_allow_ifpo(const struct radv_physical_device *pdev)
    static int cached = -1;
    if (cached < 0) {
       const char *e = getenv("RADV_XCLIPSE_IFPO");
-      int val = (e && e[0]) ? (atoi(e) != 0) : 0;
+      int val = (e && e[0]) ? (atoi(e) != 0) : (RADV_XCLIPSE_S26_PROFILE >= 1);
 #ifdef __ANDROID__
       if (!e || !e[0]) {
          char v[PROP_VALUE_MAX] = {0};

@@ -1,4 +1,4 @@
-name: Build RADV-Xclipse (Exynos 2600 Optimized)
+name: Build RADV-Xclipse (Exynos 2600 S26 profiles)
 
 on:
   push:
@@ -6,27 +6,27 @@ on:
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
-    inputs:
-      enable_zstd:
-        description: 'Bundle static zstd for faster shader disk cache'
-        type: boolean
-        default: false
 
 jobs:
   build-android:
     runs-on: ubuntu-24.04
-    env:
-      LTO: "0"
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: android-s26-armv9
-            target_s26: "1"
-            build_dir: build-android-s26
-          - name: android-universal-armv82
-            target_s26: "0"
-            build_dir: build-android-universal
+          - name: s26-cache-ifpo
+            s26_profile: "1"
+            build_dir: build-s26-p1
+            driver_name: "RADV-Xclipse S26 Cache+IFPO"
+          - name: s26-cache-ifpo-aco
+            s26_profile: "2"
+            build_dir: build-s26-p2
+            driver_name: "RADV-Xclipse S26 Cache+IFPO+ACO"
+    env:
+      TARGET_S26: "1"
+      LTO: "0"
+      S26_PROFILE: ${{ matrix.s26_profile }}
+      BUILD_DIR: ${{ matrix.build_dir }}
 
     steps:
       - name: Checkout repository
@@ -51,27 +51,31 @@ jobs:
           fi
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Fetch Meson zstd wrap (optional)
-        if: ${{ github.event.inputs.enable_zstd == 'true' }}
-        run: |
-          meson wrap install zstd || echo "zstd wrap install skipped, falling back to zlib"
-
       - name: Build ${{ matrix.name }}
-        env:
-          TARGET_S26: ${{ matrix.target_s26 }}
-          BUILD_DIR: ${{ matrix.build_dir }}
         run: |
           chmod +x ./build.sh
           ./build.sh "$ANDROID_NDK_HOME"
           ls -lh dist/
-          for f in dist/*.zip; do
-            base="$(basename "$f" .zip)"
-            mv "$f" "dist/${base}-${{ matrix.name }}.zip"
-          done
+
+      - name: Unpack and rename driver
+        env:
+          DRIVER_NAME: ${{ matrix.driver_name }}
+        run: |
+          mkdir -p dist/unpacked
+          unzip -q dist/*.zip -d dist/unpacked
+          python3 - <<'PY'
+          import json, os
+          p = "dist/unpacked/meta.json"
+          m = json.load(open(p))
+          m["name"] = os.environ["DRIVER_NAME"]
+          json.dump(m, open(p, "w"), indent=2)
+          PY
+          cat dist/unpacked/meta.json
+          ls -l dist/unpacked
 
       - name: Upload ${{ matrix.name }} artifact
         uses: actions/upload-artifact@v4
         with:
           name: radv-xclipse-${{ matrix.name }}
-          path: dist/*.zip
+          path: dist/unpacked/
           if-no-files-found: error

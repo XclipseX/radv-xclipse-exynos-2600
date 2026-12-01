@@ -4,8 +4,8 @@
 # usage: ./build.sh [--target-s26] [path-to-android-ndk]
 #   --target-s26 (or TARGET_S26=1) targets Exynos 2600 ARMv9.3 (-march=armv9-a+i8mm+dotprod).
 #   Default universal build uses -march=armv8.2-a+fp16+dotprod+crypto (safe on Exynos 1480/A55).
-#   LTO=0 disables ThinLTO. BUILD_DIR overrides the build directory.
-#   If subprojects/zstd.wrap exists (e.g. via `meson wrap install zstd`), static zstd is enabled.
+#   LTO=1 enables ThinLTO (default 0). S26_PROFILE=1|2 bakes Xclipse 960 defaults at compile time. BUILD_DIR overrides the build directory.
+#   zstd is always disabled.
 set -eu
 
 cd "$(dirname "$0")"
@@ -32,7 +32,9 @@ case "$(uname -s)" in
    *) echo "error: unsupported host $(uname -s)" >&2; exit 1 ;;
 esac
 
-LTO="${LTO:-$DEFAULT_LTO}"
+LTO="${LTO:-0}"  # ThinLTO is opt-in (LTO=1): Mesa marks it unsupported
+S26_PROFILE="${S26_PROFILE:-0}"  # 0/1/2: compile-time Xclipse 960 default profile (see radv_queue.c)
+
 
 if [ "$TARGET_S26" = "1" ]; then
    MARCH_FLAG="-march=armv9-a+i8mm+dotprod"
@@ -87,11 +89,12 @@ if [ "$LTO" = "1" ]; then
    LTO_ARGS="-Db_lto=true -Db_lto_mode=thin -Dallow-broken-lto=true"
 fi
 
-if [ -f subprojects/zstd.wrap ]; then
-   ZSTD_ARGS="-Dzstd=enabled -Dzstd:default_library=static --force-fallback-for=expat,libdrm,zlib,zstd"
-else
-   ZSTD_ARGS="-Dzstd=disabled --force-fallback-for=expat,libdrm,zlib"
+PROFILE_FLAG=""
+if [ "$S26_PROFILE" != "0" ]; then
+   PROFILE_FLAG=" -DRADV_XCLIPSE_S26_PROFILE=$S26_PROFILE"
 fi
+
+ZSTD_ARGS="-Dzstd=disabled --force-fallback-for=expat,libdrm,zlib"
 
 if [ ! -f "$BUILD/build.ninja" ]; then
    # shellcheck disable=SC2086
@@ -104,7 +107,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
       -Dglx=disabled -Dgbm=disabled -Degl=disabled -Dgles1=disabled -Dgles2=disabled \
       -Dallow-fallback-for=libdrm,perfetto $ZSTD_ARGS \
       -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static \
-      "-Dc_args=$MARCH_FLAG" "-Dcpp_args=$MARCH_FLAG"
+      "-Dc_args=$MARCH_FLAG$PROFILE_FLAG" "-Dcpp_args=$MARCH_FLAG$PROFILE_FLAG"
 fi
 
 ninja -C "$BUILD" src/amd/vulkan/libvulkan_radeon.so

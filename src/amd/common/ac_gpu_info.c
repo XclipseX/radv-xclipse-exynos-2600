@@ -217,6 +217,13 @@ ac_titan_regmap_set_level(uint32_t level)
  * 530 has one RB and one TCC, so the upstream formula gives 64x64 for RGBA8 + depth (the vendor's
  * value) and 32x32 for two RGBA16F targets. The 530 row is off: in Fenyx on the A55 it measured neutral
  * (54.9 against 55.4 ms of GPU per frame, same session and spot). */
+/* Compile-time default profile for Xclipse 960 (Galaxy S26), set with -DRADV_XCLIPSE_S26_PROFILE=N
+ * (build.sh: S26_PROFILE=N). 0 = conservative; 1 = SLC + CB/DB L2 + IFPO + no legacy sync;
+ * 2 = profile 1 + vendor PBB + pc_lines 512 + s_delay_alu. Env vars / debug.* props still override. */
+#ifndef RADV_XCLIPSE_S26_PROFILE
+#define RADV_XCLIPSE_S26_PROFILE 0
+#endif
+
 static const struct ac_xclipse_chip ac_xclipse_chips[AC_XCLIPSE_MODEL_COUNT] = {
    /*                       name       codename         titan  rt     ctxinit nopf   pacing unstable */
    [AC_XCLIPSE_NONE]    = {"none",    NULL,            false, true,  false,  false, false, false},
@@ -234,7 +241,7 @@ static const struct ac_xclipse_chip ac_xclipse_chips[AC_XCLIPSE_MODEL_COUNT] = {
     * debug.radv_xclipse_pbb=1). Uses computed bin size, 5 context / 31 persistent states,
     * SBB_ENABLE (bit 22) only; ENABLE_PING_PONG_BIN_ORDER (bit 23) is kept OFF (GFX11.5 WA). */
    [AC_XCLIPSE_960]     = {"960",     "JUNO",          true,  true,  true,   true,  false, false,
-                           {0, 5, 31, 0x03ff0154, 0x00400000, false}},
+                           {0, 5, 31, 0x03ff0154, 0x00400000, RADV_XCLIPSE_S26_PROFILE >= 2}},
    /* The 550 is the 540 one generation on: no RT (its vendor driver exposes none), and like the
     * other TITAN-map chips no CP DMA prefetch. */
    [AC_XCLIPSE_550]     = {"550",     "TRITON",        true,  false, true,   true,  false, false},
@@ -318,8 +325,8 @@ ac_xclipse_legacy_sync(const struct radeon_info *info)
       return false;
    if (knob >= 0)
       return knob != 0;
-   /* Exynos 2600 (Xclipse 960): default on (legacy sync) like every other Xclipse. */
-   return true;
+   /* Default on (legacy sync) like every other Xclipse; off on the 960 from profile 1. */
+   return !(RADV_XCLIPSE_S26_PROFILE >= 1 && info->xclipse_model == AC_XCLIPSE_960);
 }
 
 /* RADV_XCLIPSE_SPI11 / debug.radv_xclipse_spi11: program the SPI wave launch registers as the
@@ -2120,6 +2127,8 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
       /* Xclipse 960 (2 SE): allow probing pc_lines (e.g. 512 or 1024) via RADV_XCLIPSE_PC_LINES
        * / debug.radv_xclipse_pc_lines without rebuilding. Default stays 256 until verified. */
       if (info->xclipse_model == AC_XCLIPSE_960) {
+         if (RADV_XCLIPSE_S26_PROFILE >= 2)
+            pc_lines = 512;
          const char *psrc = "default";
          int pwant = xclipse_knob_int("RADV_XCLIPSE_PC_LINES", "debug.radv_xclipse_pc_lines", &psrc);
          if (pwant == 256 || pwant == 512 || pwant == 1024) {

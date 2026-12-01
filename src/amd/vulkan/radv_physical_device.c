@@ -63,6 +63,13 @@ typedef void *drmDevicePtr;
 #include <dlfcn.h>
 #endif
 
+/* Compile-time default profile for Xclipse 960 (Galaxy S26), set with -DRADV_XCLIPSE_S26_PROFILE=N
+ * (build.sh: S26_PROFILE=N). 0 = conservative; 1 = SLC + CB/DB L2 + IFPO + no legacy sync;
+ * 2 = profile 1 + vendor PBB + pc_lines 512 + s_delay_alu. Env vars / debug.* props still override. */
+#ifndef RADV_XCLIPSE_S26_PROFILE
+#define RADV_XCLIPSE_S26_PROFILE 0
+#endif
+
 /* Xclipse flags: env var, or `setprop debug.<prop> 1` for GUI emulators that cannot set our
  * environment. `prop` omits the "debug." prefix. True if either is non-empty and not "0".
  * Keep `prop` <= 25 chars: "debug." + prop must fit PROP_NAME_MAX (32) or the lookup silently
@@ -3139,7 +3146,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    /* Exynos 2600 (Xclipse 960): 24 MB SLC/LLC policy restatement is opt-in:
     * RADV_XCLIPSE_LLC=1 / debug.radv_xclipse_llc=1. */
    pdev->xclipse_llc = pdev->info.xclipse_model == AC_XCLIPSE_960 &&
-                       radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
+                       (RADV_XCLIPSE_S26_PROFILE >= 1 ? !radv_xclipse_flag_off("RADV_XCLIPSE_LLC", "radv_xclipse_llc")
+                                           : radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc"));
    /* The texture unit decodes ASTC and ETC2/EAC in hardware (codes measured, see
     * ac_xclipse_astc_img_format() and ac_xclipse_etc2_img_format()), so neither is emulated. */
    pdev->xclipse_native_astc = pdev->info.gfx11_shader_core;
@@ -3160,7 +3168,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    pdev->xclipse_dcc_small =
       pdev->xclipse_dcc && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC_SMALL", "radv_xclipse_dcc_small");
    pdev->xclipse_llc = pdev->info.xclipse_model == AC_XCLIPSE_960 &&
-                       radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
+                       (RADV_XCLIPSE_S26_PROFILE >= 1 ? !radv_xclipse_flag_off("RADV_XCLIPSE_LLC", "radv_xclipse_llc")
+                                           : radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc"));
    pdev->xclipse_native_astc = pdev->info.gfx11_shader_core;
    pdev->emulate_astc = !pdev->xclipse_native_astc && pdev->drirc.features.require_astc;
    pdev->xclipse_native_etc2 = pdev->info.gfx11_shader_core;
