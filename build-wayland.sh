@@ -90,7 +90,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
    # The options of build.sh plus the Wayland platform. android-strict=false (as in build.sh) is
    # required: strict mode hides VK_KHR_wayland_surface.
    meson setup "$BUILD" --cross-file "$BUILD/cross.ini" \
-      -Dbuildtype=release -Db_ndebug=true -Db_lto=true -Db_lto_mode=thin \
+      -Dbuildtype=release -Db_ndebug=true -Db_lto=true -Db_lto_mode=thin -Dallow-broken-lto=true \
       -Dplatforms=android,wayland -Dplatform-sdk-version=34 -Dandroid-stub=true -Dandroid-strict=false \
       -Dandroid-libbacktrace=disabled \
       -Dvulkan-drivers=amd -Dgallium-drivers= -Dvulkan-layers= -Dtools= \

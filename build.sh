@@ -84,7 +84,7 @@ EOF
 
 LTO_ARGS=""
 if [ "$LTO" = "1" ]; then
-   LTO_ARGS="-Db_lto=true -Db_lto_mode=thin"
+   LTO_ARGS="-Db_lto=true -Db_lto_mode=thin -Dallow-broken-lto=true"
 fi
 
 if [ -f subprojects/zstd.wrap ]; then
@@ -102,7 +102,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
       -Dvulkan-drivers=amd -Dgallium-drivers= -Dvulkan-layers= -Dtools= \
       -Dllvm=disabled -Dlmsensors=disabled -Dperfetto=false \
       -Dglx=disabled -Dgbm=disabled -Degl=disabled -Dgles1=disabled -Dgles2=disabled \
-      -Dallow-fallback-for=libdrm,perfetto,zstd $ZSTD_ARGS \
+      -Dallow-fallback-for=libdrm,perfetto $ZSTD_ARGS \
       -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static \
       "-Dc_args=$MARCH_FLAG" "-Dcpp_args=$MARCH_FLAG"
 fi
