@@ -86,11 +86,17 @@ cpu = 'aarch64'
 endian = 'little'
 EOF
 
+LTO="${LTO:-0}"
+LTO_ARGS=""
+if [ "$LTO" = "1" ]; then
+   LTO_ARGS="-Db_lto=true -Db_lto_mode=thin -Dallow-broken-lto=true"
+fi
+
 if [ ! -f "$BUILD/build.ninja" ]; then
    # The options of build.sh plus the Wayland platform. android-strict=false (as in build.sh) is
    # required: strict mode hides VK_KHR_wayland_surface.
    meson setup "$BUILD" --cross-file "$BUILD/cross.ini" \
-      -Dbuildtype=release -Db_ndebug=true -Db_lto=true -Db_lto_mode=thin -Dallow-broken-lto=true \
+      -Dbuildtype=release -Db_ndebug=true $LTO_ARGS \
       -Dplatforms=android,wayland -Dplatform-sdk-version=34 -Dandroid-stub=true -Dandroid-strict=false \
       -Dandroid-libbacktrace=disabled \
       -Dvulkan-drivers=amd -Dgallium-drivers= -Dvulkan-layers= -Dtools= \

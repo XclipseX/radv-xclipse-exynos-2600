@@ -14,11 +14,13 @@ on:
       enable_zstd:
         description: 'Bundle static zstd for faster shader disk cache'
         type: boolean
-        default: true
+        default: false
 
 jobs:
   build-android:
     runs-on: ubuntu-24.04
+    env:
+      LTO: "0"
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +56,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
 
       - name: Fetch Meson zstd wrap (optional)
-        if: ${{ github.event.inputs.enable_zstd != 'false' }}
+        if: ${{ github.event.inputs.enable_zstd == 'true' }}
         run: |
           meson wrap install zstd || echo "zstd wrap install skipped, falling back to zlib"
 
@@ -80,6 +82,8 @@ jobs:
 
   build-wayland:
     runs-on: ubuntu-24.04
+    env:
+      LTO: "0"
     if: ${{ github.event.inputs.build_wayland != 'false' }}
     steps:
       - name: Checkout repository
