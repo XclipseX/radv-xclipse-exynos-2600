@@ -3136,10 +3136,10 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    pdev->xclipse_dcc = pdev->info.gfx11_shader_core && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC", "radv_xclipse_dcc");
    pdev->xclipse_dcc_small =
       pdev->xclipse_dcc && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC_SMALL", "radv_xclipse_dcc_small");
-   /* Exynos 2600 (Xclipse 960): enable 24 MB SLC/LLC policy restatement by default;
-    * RADV_XCLIPSE_LLC=0 / debug.radv_xclipse_llc=0 turns it off. */
+   /* Exynos 2600 (Xclipse 960): 24 MB SLC/LLC policy restatement is opt-in:
+    * RADV_XCLIPSE_LLC=1 / debug.radv_xclipse_llc=1. */
    pdev->xclipse_llc = pdev->info.xclipse_model == AC_XCLIPSE_960 &&
-                       !radv_xclipse_flag_off("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
+                       radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
    /* The texture unit decodes ASTC and ETC2/EAC in hardware (codes measured, see
     * ac_xclipse_astc_img_format() and ac_xclipse_etc2_img_format()), so neither is emulated. */
    pdev->xclipse_native_astc = pdev->info.gfx11_shader_core;
@@ -3160,7 +3160,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    pdev->xclipse_dcc_small =
       pdev->xclipse_dcc && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC_SMALL", "radv_xclipse_dcc_small");
    pdev->xclipse_llc = pdev->info.xclipse_model == AC_XCLIPSE_960 &&
-                       !radv_xclipse_flag_off("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
+                       radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
    pdev->xclipse_native_astc = pdev->info.gfx11_shader_core;
    pdev->emulate_astc = !pdev->xclipse_native_astc && pdev->drirc.features.require_astc;
    pdev->xclipse_native_etc2 = pdev->info.gfx11_shader_core;

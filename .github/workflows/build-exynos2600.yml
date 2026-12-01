@@ -7,10 +7,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      build_wayland:
-        description: 'Build Bannerlator Wayland package'
-        type: boolean
-        default: true
       enable_zstd:
         description: 'Bundle static zstd for faster shader disk cache'
         type: boolean
@@ -77,46 +73,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: radv-xclipse-${{ matrix.name }}
-          path: dist/*.zip
-          if-no-files-found: error
-
-  build-wayland:
-    runs-on: ubuntu-24.04
-    env:
-      LTO: "0"
-    if: ${{ github.event.inputs.build_wayland != 'false' }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build python3-pip python3-mako python3-packaging \
-            glslang-tools patchelf curl unzip zip binutils xz-utils
-          pip3 install --break-system-packages --upgrade "meson>=1.4.0"
-
-      - name: Setup Android NDK r29
-        run: |
-          NDK_VER="r29"
-          NDK_DIR="$RUNNER_TEMP/android-ndk-$NDK_VER"
-          curl -fsSL "https://dl.google.com/android/repository/android-ndk-${NDK_VER}-linux.zip" -o "$RUNNER_TEMP/ndk.zip"
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          rm -f "$RUNNER_TEMP/ndk.zip"
-          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
-
-      - name: Build Bannerlator Wayland (S26 ARMv9)
-        env:
-          MARCH_FLAG: "-march=armv9-a+i8mm+dotprod"
-        run: |
-          chmod +x ./build-wayland.sh
-          ./build-wayland.sh "$ANDROID_NDK_HOME"
-          ls -lh dist/
-
-      - name: Upload Wayland artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: radv-xclipse-wayland-s26
           path: dist/*.zip
           if-no-files-found: error

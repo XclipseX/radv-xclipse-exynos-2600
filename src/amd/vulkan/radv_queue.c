@@ -768,7 +768,7 @@ radv_xclipse_cb_gl2(const struct radv_physical_device *pdev)
             val = atoi(v) != 0;
       }
 #endif
-      cached = val >= 0 ? val : (pdev->info.xclipse_model == AC_XCLIPSE_960 ? 1 : 0);
+      cached = val >= 0 ? val : 0;
       RADV_LOGI("[XCLIPSE] cache_cb_gl2=%d", cached);
    }
    return cached == 1;

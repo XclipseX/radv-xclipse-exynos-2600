@@ -318,8 +318,8 @@ ac_xclipse_legacy_sync(const struct radeon_info *info)
       return false;
    if (knob >= 0)
       return knob != 0;
-   /* Exynos 2600 (Xclipse 960): default off (use Mesa 27.0 barriers); 530/older keep legacy sync. */
-   return info->xclipse_model != AC_XCLIPSE_960;
+   /* Exynos 2600 (Xclipse 960): default on (legacy sync) like every other Xclipse. */
+   return true;
 }
 
 /* RADV_XCLIPSE_SPI11 / debug.radv_xclipse_spi11: program the SPI wave launch registers as the
