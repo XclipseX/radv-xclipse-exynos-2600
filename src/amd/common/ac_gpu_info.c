@@ -230,7 +230,11 @@ static const struct ac_xclipse_chip ac_xclipse_chips[AC_XCLIPSE_MODEL_COUNT] = {
     * register shadowing, now off on every Xclipse (see has_kernelq_reg_shadowing). The 950's BVH
     * build hang predates that and is untested since. */
    [AC_XCLIPSE_950]     = {"950",     "GALILEO",       true,  true,  true,   true,  false, false},
-   [AC_XCLIPSE_960]     = {"960",     "JUNO",          true,  true,  true,   true,  false, false},
+   /* Xclipse 960 (Exynos 2600, 2 SE, 8 RB, 4 MB L2): starter PBB row (opt-in via
+    * debug.radv_xclipse_pbb=1). Uses computed bin size, 5 context / 31 persistent states,
+    * SBB_ENABLE (bit 22) only; ENABLE_PING_PONG_BIN_ORDER (bit 23) is kept OFF (GFX11.5 WA). */
+   [AC_XCLIPSE_960]     = {"960",     "JUNO",          true,  true,  true,   true,  false, false,
+                           {0, 5, 31, 0x03ff0154, 0x00400000, false}},
    /* The 550 is the 540 one generation on: no RT (its vendor driver exposes none), and like the
     * other TITAN-map chips no CP DMA prefetch. */
    [AC_XCLIPSE_550]     = {"550",     "TRITON",        true,  false, true,   true,  false, false},
@@ -310,7 +314,12 @@ ac_xclipse_legacy_sync(const struct radeon_info *info)
       const char *src;
       knob = xclipse_knob_int("RADV_XCLIPSE_SYNC263", "debug.radv_xclipse_sync263", &src);
    }
-   return info->xclipse_model != AC_XCLIPSE_NONE && knob != 0;
+   if (info->xclipse_model == AC_XCLIPSE_NONE)
+      return false;
+   if (knob >= 0)
+      return knob != 0;
+   /* Exynos 2600 (Xclipse 960): default off (use Mesa 27.0 barriers); 530/older keep legacy sync. */
+   return info->xclipse_model != AC_XCLIPSE_960;
 }
 
 /* RADV_XCLIPSE_SPI11 / debug.radv_xclipse_spi11: program the SPI wave launch registers as the
@@ -2106,6 +2115,17 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
          break;
       default:
          assert(0);
+      }
+
+      /* Xclipse 960 (2 SE): allow probing pc_lines (e.g. 512 or 1024) via RADV_XCLIPSE_PC_LINES
+       * / debug.radv_xclipse_pc_lines without rebuilding. Default stays 256 until verified. */
+      if (info->xclipse_model == AC_XCLIPSE_960) {
+         const char *psrc = "default";
+         int pwant = xclipse_knob_int("RADV_XCLIPSE_PC_LINES", "debug.radv_xclipse_pc_lines", &psrc);
+         if (pwant == 256 || pwant == 512 || pwant == 1024) {
+            RADV_LOGI("[XCLIPSE] pc_lines override %u -> %d (from %s)", pc_lines, pwant, psrc);
+            pc_lines = (unsigned)pwant;
+         }
       }
 
       info->pc_lines = pc_lines;

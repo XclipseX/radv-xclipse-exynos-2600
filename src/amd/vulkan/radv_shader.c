@@ -1705,9 +1705,23 @@ radv_should_use_wgp_mode(enum amd_gfx_level gfx_level, mesa_shader_stage stage, 
    if (gfx_level > GFX10 && info->is_ngg)
       return false;
 
-   /* Xclipse 920: WGP mode breaks the SQIMG unit (image loads return zeros), so force CU mode. */
-   if (gfx_level == GFX10_3 && !info->is_ngg)
-      return false;
+   /* Xclipse 920: WGP mode breaks the SQIMG unit (image loads return zeros), so force CU mode.
+    * RADV_XCLIPSE_WGP=1 / debug.radv_xclipse_wgp=1 re-enables Mesa's hybrid WGP/CU policy for probing. */
+   if (gfx_level == GFX10_3 && !info->is_ngg) {
+      static int allow_wgp = -1;
+      if (allow_wgp < 0) {
+         const char *e = getenv("RADV_XCLIPSE_WGP");
+         int on = e && e[0] && e[0] != '0';
+#if DETECT_OS_ANDROID
+         char p[PROP_VALUE_MAX] = {0};
+         if (!(e && e[0]) && __system_property_get("debug.radv_xclipse_wgp", p) > 0)
+            on = p[0] && p[0] != '0';
+#endif
+         allow_wgp = on;
+      }
+      if (!allow_wgp)
+         return false;
+   }
 
    if (stage == MESA_SHADER_FRAGMENT)
       return false;
@@ -2466,9 +2480,23 @@ radv_postprocess_binary_config(const struct radv_compiler_info *compiler_info, s
 
    /* Xclipse: MEM_ORDERED=1 on every stage, as Mesa 26.3 did (radv_mem_ordered()). 27.0 takes the
     * bit from ACO, which clears it unless a wait mixes vmem types; that model is RDNA3's return
-    * ordering, and the A55 (530) freezes came back with 27.0 together with MEM_ORDERED=0. */
-   if (compiler_info->ac->desc_gfx_level != compiler_info->ac->gfx_level)
-      config->mem_ordered = true;
+    * ordering, and the A55 (530) freezes came back with 27.0 together with MEM_ORDERED=0.
+    * RADV_XCLIPSE_NO_MEM_ORDERED=1 / debug.radv_xclipse_nomemord=1 tests ACO's GFX11+ model. */
+   if (compiler_info->ac->desc_gfx_level != compiler_info->ac->gfx_level) {
+      static int no_mem_ord = -1;
+      if (no_mem_ord < 0) {
+         const char *e = getenv("RADV_XCLIPSE_NO_MEM_ORDERED");
+         int on = e && e[0] && e[0] != '0';
+#if DETECT_OS_ANDROID
+         char p[PROP_VALUE_MAX] = {0};
+         if (!(e && e[0]) && __system_property_get("debug.radv_xclipse_nomemord", p) > 0)
+            on = p[0] && p[0] != '0';
+#endif
+         no_mem_ord = on;
+      }
+      if (!no_mem_ord)
+         config->mem_ordered = true;
+   }
 
    config->rsrc1 = S_00B848_VGPRS((num_vgprs - 1) / (info->wave_size == 32 ? 8 : 4)) | S_00B848_DX10_CLAMP(dx10_clamp) |
                    S_00B848_FLOAT_MODE(config->float_mode);
@@ -3631,6 +3659,22 @@ radv_xclipse_app_dlc(void)
    return v;
 }
 
+static bool
+radv_xclipse_aco_flag(const char *env, const char *prop)
+{
+   const char *e = getenv(env);
+   if (e && e[0])
+      return e[0] != '0';
+#if DETECT_OS_ANDROID
+   char p[PROP_VALUE_MAX] = {0};
+   if (__system_property_get(prop, p) > 0 && p[0])
+      return p[0] != '0';
+#else
+   (void)prop;
+#endif
+   return false;
+}
+
 static inline void
 radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const struct radv_compiler_info *compiler_info,
                                const struct radv_shader_stage_key *stage_key,
@@ -3652,15 +3696,26 @@ radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const stru
    aco_info->address32_hi = compiler_info->hw.address32_hi;
 
    /* Only the ISA is GFX11: state and register emission stay at gfx_level, and RDNA3-only hardware
-    * features (dual-issue VALU) stay off. */
+    * features stay off by default. On Exynos 2600 (Xclipse 960), each feature can be individually
+    * unlocked via env var or debug.radv_xclipse_* property (folded into cache_uuid) for probing. */
    if (compiler_info->hw.gfx11_isa)
       aco_info->gfx_level = GFX11;
-   aco_info->has_vopd = aco_info->gfx_level >= GFX11 && !compiler_info->hw.gfx11_isa;
-   aco_info->no_delay_alu = compiler_info->hw.gfx11_isa;
-   aco_info->no_permlane64 = compiler_info->hw.gfx11_isa;
-   aco_info->ldsdir_valu_drain = compiler_info->hw.gfx11_isa;
-   aco_info->gfx10_global_offsets = compiler_info->hw.gfx11_isa;
-   aco_info->swizzle_no_idxen = compiler_info->hw.gfx11_isa;
+
+   if (compiler_info->hw.gfx11_isa) {
+      aco_info->has_vopd = radv_xclipse_aco_flag("RADV_XCLIPSE_VOPD", "debug.radv_xclipse_vopd");
+      aco_info->no_delay_alu = !radv_xclipse_aco_flag("RADV_XCLIPSE_DELAY_ALU", "debug.radv_xclipse_delay_alu");
+      aco_info->no_permlane64 = !radv_xclipse_aco_flag("RADV_XCLIPSE_PERMLANE64", "debug.radv_xclipse_permlane64");
+      aco_info->ldsdir_valu_drain = !radv_xclipse_aco_flag("RADV_XCLIPSE_NO_LDS_DRAIN", "debug.radv_xclipse_noldsdrn");
+      aco_info->gfx10_global_offsets = !radv_xclipse_aco_flag("RADV_XCLIPSE_OFF13", "debug.radv_xclipse_off13");
+      aco_info->swizzle_no_idxen = !radv_xclipse_aco_flag("RADV_XCLIPSE_SWZ_IDXEN", "debug.radv_xclipse_swz_idxen");
+   } else {
+      aco_info->has_vopd = aco_info->gfx_level >= GFX11;
+      aco_info->no_delay_alu = false;
+      aco_info->no_permlane64 = false;
+      aco_info->ldsdir_valu_drain = false;
+      aco_info->gfx10_global_offsets = false;
+      aco_info->swizzle_no_idxen = false;
+   }
    /* Set per shader in shader_compile(): RADV's own shaders only. */
    aco_info->device_scope_dlc = false;
    /* The 920's command processor never sets FLAT_SCRATCH, so the shader does (GFX10.3 style). The

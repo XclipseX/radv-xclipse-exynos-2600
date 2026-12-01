@@ -90,7 +90,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
    # The options of build.sh plus the Wayland platform. android-strict=false (as in build.sh) is
    # required: strict mode hides VK_KHR_wayland_surface.
    meson setup "$BUILD" --cross-file "$BUILD/cross.ini" \
-      -Dbuildtype=debugoptimized -Db_ndebug=true \
+      -Dbuildtype=release -Db_ndebug=true -Db_lto=true -Db_lto_mode=thin \
       -Dplatforms=android,wayland -Dplatform-sdk-version=34 -Dandroid-stub=true -Dandroid-strict=false \
       -Dandroid-libbacktrace=disabled \
       -Dvulkan-drivers=amd -Dgallium-drivers= -Dvulkan-layers= -Dtools= \
@@ -98,7 +98,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
       -Dglx=disabled -Dgbm=disabled -Degl=disabled -Dgles1=disabled -Dgles2=disabled \
       -Dallow-fallback-for=libdrm,perfetto --force-fallback-for=expat,libdrm,zlib \
       -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static \
-      -Dc_args=-march=armv8.2-a -Dcpp_args=-march=armv8.2-a
+      "-Dc_args=${MARCH_FLAG:--march=armv8.2-a+fp16+dotprod+crypto}" "-Dcpp_args=${MARCH_FLAG:--march=armv8.2-a+fp16+dotprod+crypto}"
 fi
 
 ninja -C "$BUILD" src/amd/vulkan/libvulkan_radeon.so

@@ -46,6 +46,9 @@
 
 #include "aco_interface.h"
 #include "radv_xclipse_prof.h"
+#if DETECT_OS_ANDROID
+#include <sys/system_properties.h>
+#endif
 
 static bool
 radv_trap_handler_enabled()
@@ -1513,8 +1516,24 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
    device->vk.check_status = radv_device_check_status;
 
    device->vk.command_buffer_ops = &radv_cmd_buffer_ops;
-   /* Samsung sgpu cannot take a foreign sync_file as a submit dependency (see vk_drm_syncobj.c). */
-   device->vk.sync_file_import_cpu_wait = true;
+   /* Samsung sgpu on older kernels cannot take a foreign sync_file as a submit dependency
+    * (see vk_drm_syncobj.c). Exynos 2600 (Xclipse 960, Linux 6.12) defaults off to avoid 120 Hz
+    * frame-pacing stalls; RADV_XCLIPSE_SYNC_CPU_WAIT=0/1 or debug.radv_xclipse_sync_wait overrides. */
+   {
+      int sync_wait = pdev->info.xclipse_model == AC_XCLIPSE_960 ? 0 : 1;
+      const char *e = getenv("RADV_XCLIPSE_SYNC_CPU_WAIT");
+      if (e && e[0]) {
+         sync_wait = atoi(e) != 0;
+      }
+#if DETECT_OS_ANDROID
+      else {
+         char v[PROP_VALUE_MAX] = {0};
+         if (__system_property_get("debug.radv_xclipse_sync_wait", v) > 0 && v[0])
+            sync_wait = atoi(v) != 0;
+      }
+#endif
+      device->vk.sync_file_import_cpu_wait = sync_wait != 0;
+   }
 
    result = radv_device_init_utrace(device);
    if (result != VK_SUCCESS)

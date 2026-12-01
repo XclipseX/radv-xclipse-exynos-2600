@@ -10,6 +10,9 @@
  */
 
 #include <stdio.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
 #include "ac_xclipse_log.h"
 
 #include "tools/radv_debug.h"
@@ -127,11 +130,51 @@ radv_xclipse_bo_churn(struct radv_amdgpu_winsys *ws, uint64_t size, bool created
 }
 
 /* Memory guard: the sgpu kernel hard-locks the phone when GPU-pinned GTT across all processes
- * reaches ~9-10GB (vendor ICD too). Allocations of 2 MB or more fail with OUT_OF_DEVICE_MEMORY
- * once the total would pass the advertised 8 GB heap. Usage comes from mem_info_gtt_used, or a
- * process-local total if that is unreadable. Heap sizes stay honest. */
-#define XCLIPSE_MEMGUARD_SYSFS "/sys/devices/platform/16e00000.sgpu/mem_info_gtt_used"
-#define XCLIPSE_MEMGUARD_LIMIT (8192ull << 20)
+ * nears physical RAM. Resolve mem_info_gtt_used dynamically via fstat(ws->fd) so it works across
+ * all Exynos SoCs (including s5e9965 / Exynos 2600), falling back to 16e00000.sgpu and local
+ * tracking. Limit scales dynamically to 58% of physical RAM (clamped 4..12 GiB) and can be
+ * overridden with RADV_XCLIPSE_MEMGUARD_MB / debug.radv_xclipse_memguard_mb. */
+#define XCLIPSE_MEMGUARD_SYSFS_FALLBACK "/sys/devices/platform/16e00000.sgpu/mem_info_gtt_used"
+#define XCLIPSE_MEMGUARD_DEFAULT_LIMIT  (8192ull << 20)
+
+static uint64_t
+xclipse_memguard_limit_bytes(void)
+{
+   static uint64_t cached = 0;
+   if (cached)
+      return cached;
+
+   uint64_t limit = XCLIPSE_MEMGUARD_DEFAULT_LIMIT;
+   long pages = sysconf(_SC_PHYS_PAGES);
+   long page_size = sysconf(_SC_PAGESIZE);
+   if (pages > 0 && page_size > 0) {
+      uint64_t total = (uint64_t)pages * (uint64_t)page_size;
+      limit = (total * 58ull) / 100ull;
+      if (limit < (4096ull << 20))
+         limit = 4096ull << 20;
+      if (limit > (12288ull << 20))
+         limit = 12288ull << 20;
+   }
+
+   const char *e = getenv("RADV_XCLIPSE_MEMGUARD_MB");
+   if (e && e[0]) {
+      unsigned long mb = strtoul(e, NULL, 10);
+      if (mb >= 1024)
+         limit = (uint64_t)mb << 20;
+   }
+#ifdef __ANDROID__
+   else {
+      char v[PROP_VALUE_MAX] = {0};
+      if (__system_property_get("debug.radv_xclipse_memguard_mb", v) > 0 && v[0]) {
+         unsigned long mb = strtoul(v, NULL, 10);
+         if (mb >= 1024)
+            limit = (uint64_t)mb << 20;
+      }
+   }
+#endif
+   cached = limit;
+   return cached;
+}
 
 static bool
 xclipse_memguard_reject(struct radv_amdgpu_winsys *ws, uint64_t size)
@@ -140,11 +183,35 @@ xclipse_memguard_reject(struct radv_amdgpu_winsys *ws, uint64_t size)
       return false;
 
    static int sysfs_ok = -1;
+   static char sysfs_path[128];
    uint64_t used = 0;
-   if (sysfs_ok != 0) {
-      FILE *f = fopen(XCLIPSE_MEMGUARD_SYSFS, "r");
+   if (sysfs_ok == -1) {
+      struct stat st;
+      if (ws->fd >= 0 && fstat(ws->fd, &st) == 0 && S_ISCHR(st.st_mode)) {
+         snprintf(sysfs_path, sizeof(sysfs_path),
+                  "/sys/dev/char/%u:%u/device/mem_info_gtt_used",
+                  major(st.st_rdev), minor(st.st_rdev));
+         FILE *f = fopen(sysfs_path, "r");
+         if (f) {
+            sysfs_ok = fscanf(f, "%" PRIu64, &used) == 1;
+            fclose(f);
+         }
+      }
+      if (sysfs_ok != 1) {
+         snprintf(sysfs_path, sizeof(sysfs_path), "%s", XCLIPSE_MEMGUARD_SYSFS_FALLBACK);
+         FILE *f = fopen(sysfs_path, "r");
+         if (f) {
+            sysfs_ok = fscanf(f, "%" PRIu64, &used) == 1;
+            fclose(f);
+         } else {
+            sysfs_ok = 0;
+         }
+      }
+   } else if (sysfs_ok == 1) {
+      FILE *f = fopen(sysfs_path, "r");
       if (f) {
-         sysfs_ok = fscanf(f, "%" PRIu64, &used) == 1;
+         if (fscanf(f, "%" PRIu64, &used) != 1)
+            sysfs_ok = 0;
          fclose(f);
       } else {
          sysfs_ok = 0;
@@ -153,9 +220,10 @@ xclipse_memguard_reject(struct radv_amdgpu_winsys *ws, uint64_t size)
    if (sysfs_ok != 1)
       used = p_atomic_read(&ws->alloc_tracker->allocated_gtt);
 
-   if (used + size > XCLIPSE_MEMGUARD_LIMIT) {
+   const uint64_t limit = xclipse_memguard_limit_bytes();
+   if (used + size > limit) {
       radv_log_msg("[MEMGUARD] REJECT alloc %" PRIu64 "MB: gtt_used=%" PRIu64 "MB limit=%" PRIu64 "MB (src=%s)",
-                   size >> 20, used >> 20, XCLIPSE_MEMGUARD_LIMIT >> 20, sysfs_ok == 1 ? "sysfs" : "local");
+                   size >> 20, used >> 20, limit >> 20, sysfs_ok == 1 ? "sysfs" : "local");
       return true;
    }
    return false;

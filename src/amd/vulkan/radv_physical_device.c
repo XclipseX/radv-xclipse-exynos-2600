@@ -342,6 +342,13 @@ radv_is_rt_wave64_enabled(const struct radv_physical_device *pdev)
 bool
 radv_enable_rt(const struct radv_physical_device *pdev)
 {
+   /* Xclipse 950/960: RT currently hangs the GPU (and triggers a kernel panic on Exynos 2600
+    * because amdgpu_gpu_recovery=-1). Hide RT extensions by default unless explicitly opted in
+    * for probing via RADV_XCLIPSE_RT=1 / debug.radv_xclipse_rt=1. */
+   if ((pdev->info.xclipse_model == AC_XCLIPSE_950 || pdev->info.xclipse_model == AC_XCLIPSE_960) &&
+       !radv_xclipse_flag("RADV_XCLIPSE_RT", "radv_xclipse_rt"))
+      return false;
+
    if (!pdev->info.compiler_info.has_image_bvh_intersect_ray && !radv_emulate_rt(pdev))
       return false;
 
@@ -366,6 +373,10 @@ bool
 radv_use_bvh8(const struct radv_physical_device *pdev)
 {
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
+   if (pdev->info.xclipse_model == AC_XCLIPSE_960 &&
+       radv_xclipse_flag("RADV_XCLIPSE_BVH8", "radv_xclipse_bvh8") &&
+       !radv_emulate_rt(pdev) && !(RADV_DEBUG(instance, BVH4)))
+      return true;
    return pdev->info.gfx_level >= GFX12 && !radv_emulate_rt(pdev) && !(RADV_DEBUG(instance, BVH4));
 }
 
@@ -3125,8 +3136,10 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    pdev->xclipse_dcc = pdev->info.gfx11_shader_core && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC", "radv_xclipse_dcc");
    pdev->xclipse_dcc_small =
       pdev->xclipse_dcc && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC_SMALL", "radv_xclipse_dcc_small");
+   /* Exynos 2600 (Xclipse 960): enable 24 MB SLC/LLC policy restatement by default;
+    * RADV_XCLIPSE_LLC=0 / debug.radv_xclipse_llc=0 turns it off. */
    pdev->xclipse_llc = pdev->info.xclipse_model == AC_XCLIPSE_960 &&
-                       radv_xclipse_flag("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
+                       !radv_xclipse_flag_off("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
    /* The texture unit decodes ASTC and ETC2/EAC in hardware (codes measured, see
     * ac_xclipse_astc_img_format() and ac_xclipse_etc2_img_format()), so neither is emulated. */
    pdev->xclipse_native_astc = pdev->info.gfx11_shader_core;
@@ -3143,7 +3156,16 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
       pdev->emulate_bc && !radv_xclipse_flag_off("RADV_XCLIPSE_BC5_ALIAS", "radv_xclipse_bc5_alias");
    pdev->xclipse_bc7_alias =
       pdev->emulate_bc && !radv_xclipse_flag_off("RADV_XCLIPSE_BC7_ALIAS", "radv_xclipse_bc7_alias");
-   pdev->emulate_astc = pdev->drirc.features.require_astc;
+   pdev->xclipse_dcc = pdev->info.gfx11_shader_core && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC", "radv_xclipse_dcc");
+   pdev->xclipse_dcc_small =
+      pdev->xclipse_dcc && !radv_xclipse_flag_off("RADV_XCLIPSE_DCC_SMALL", "radv_xclipse_dcc_small");
+   pdev->xclipse_llc = pdev->info.xclipse_model == AC_XCLIPSE_960 &&
+                       !radv_xclipse_flag_off("RADV_XCLIPSE_LLC", "radv_xclipse_llc");
+   pdev->xclipse_native_astc = pdev->info.gfx11_shader_core;
+   pdev->emulate_astc = !pdev->xclipse_native_astc && pdev->drirc.features.require_astc;
+   pdev->xclipse_native_etc2 = pdev->info.gfx11_shader_core;
+   if (pdev->xclipse_native_etc2)
+      pdev->emulate_etc2 = false;
 #endif
 
    const char *name = ac_get_gpu_display_name(&pdev->info);

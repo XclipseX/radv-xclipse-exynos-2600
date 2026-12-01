@@ -41,7 +41,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
       -Dallow-fallback-for=libdrm --force-fallback-for=expat,libdrm,zlib,wayland-protocols \
       -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static \
       -Dwayland-protocols:tests=false \
-      -Dc_args=-march=armv8.2-a -Dcpp_args=-march=armv8.2-a
+      "-Dc_args=${MARCH_FLAG:--march=armv8.2-a+fp16+dotprod+crypto}" "-Dcpp_args=${MARCH_FLAG:--march=armv8.2-a+fp16+dotprod+crypto}"
    if [ -n "${WAYLAND_SCANNER:-}" ]; then
       if [ ! -x "$WAYLAND_SCANNER" ]; then
          echo "error: WAYLAND_SCANNER=$WAYLAND_SCANNER is not an executable" >&2

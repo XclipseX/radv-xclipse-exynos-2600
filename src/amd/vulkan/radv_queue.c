@@ -749,24 +749,52 @@ radv_xclipse_allows_clear_state(const struct radv_physical_device *pdev)
    return !radv_xclipse_ctxinit_mode(pdev);
 }
 
-/* CB/DB GL2 cache policy. Default: STREAM writes + NOA reads (kernel clearstate). The 530 has one
- * L2 slice (the 920 has four), where no-allocate may behave differently.
- *   RADV_XCLIPSE_CBGL2 / debug.radv_xclipse_cbgl2 = 1 -> cache CB and DB in GL2 (LRU). */
+/* CB/DB GL2 cache policy. Default: LRU on Exynos 2600 (Xclipse 960, 4 MB dedicated L2),
+ * STREAM writes + NOA reads on earlier Xclipse parts.
+ *   RADV_XCLIPSE_CBGL2 / debug.radv_xclipse_cbgl2 = 0/1 overrides. */
 static bool
-radv_xclipse_cb_gl2(void)
+radv_xclipse_cb_gl2(const struct radv_physical_device *pdev)
 {
    static int cached = -1;
    if (cached < 0) {
       const char *e = getenv("RADV_XCLIPSE_CBGL2");
-      cached = (e && e[0]) ? (atoi(e) != 0) : 0;
+      int val = -1;
+      if (e && e[0])
+         val = atoi(e) != 0;
+#ifdef __ANDROID__
+      if (val < 0) {
+         char v[PROP_VALUE_MAX] = {0};
+         if (__system_property_get("debug.radv_xclipse_cbgl2", v) > 0 && v[0])
+            val = atoi(v) != 0;
+      }
+#endif
+      cached = val >= 0 ? val : (pdev->info.xclipse_model == AC_XCLIPSE_960 ? 1 : 0);
+      RADV_LOGI("[XCLIPSE] cache_cb_gl2=%d", cached);
+   }
+   return cached == 1;
+}
+
+/* Allow Inter-Frame Power Off (IFPO) on Xclipse 960 when xclipse_llc is active.
+ * Default 0 (keep IFPO guard armed); RADV_XCLIPSE_IFPO=1 / debug.radv_xclipse_ifpo=1 unlocks IFPO
+ * for thermal/power A/B testing on Exynos 2600. */
+static bool
+radv_xclipse_allow_ifpo(const struct radv_physical_device *pdev)
+{
+   if (pdev->info.xclipse_model != AC_XCLIPSE_960 || !pdev->xclipse_llc)
+      return false;
+   static int cached = -1;
+   if (cached < 0) {
+      const char *e = getenv("RADV_XCLIPSE_IFPO");
+      int val = (e && e[0]) ? (atoi(e) != 0) : 0;
 #ifdef __ANDROID__
       if (!e || !e[0]) {
          char v[PROP_VALUE_MAX] = {0};
-         if (__system_property_get("debug.radv_xclipse_cbgl2", v) > 0 && v[0])
-            cached = atoi(v) != 0;
+         if (__system_property_get("debug.radv_xclipse_ifpo", v) > 0 && v[0])
+            val = atoi(v) != 0;
       }
 #endif
-      RADV_LOGI("[XCLIPSE] cache_cb_gl2=%d", cached);
+      cached = val;
+      RADV_LOGI("[XCLIPSE] allow_ifpo=%d (requires xclipse_llc=%d)", cached, (int)pdev->xclipse_llc);
    }
    return cached == 1;
 }
@@ -873,8 +901,8 @@ radv_emit_graphics(struct radv_device *device, struct radv_cmd_stream *cs)
          {
             /* Xclipse: the kernel clearstate policy (STREAM writes, NOA reads) unless
              * RADV_XCLIPSE_CBGL2 asks for LRU. */
-            .cache_cb_gl2 = radv_xclipse_cb_gl2(),
-            .cache_db_gl2 = radv_xclipse_cb_gl2(),
+            .cache_cb_gl2 = radv_xclipse_cb_gl2(pdev),
+            .cache_db_gl2 = radv_xclipse_cb_gl2(pdev),
          },
    };
 
@@ -1004,7 +1032,7 @@ radv_emit_graphics(struct radv_device *device, struct radv_cmd_stream *cs)
     * refuses to power off while CP_PERFMON_CNTL bits [7:0] are nonzero, so keep the perfmon block
     * in STOP_COUNTING. The preamble re-arms it every submit. May distort
     * VK_KHR_performance_query across submits. */
-   if (pdev->info.gfx11_shader_core) {
+   if (pdev->info.gfx11_shader_core && !radv_xclipse_allow_ifpo(pdev)) {
       ac_pm4_set_reg(pm4, R_036020_CP_PERFMON_CNTL,
                      S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_STOP_COUNTING));
       RADV_LOGI("[QUEUE] IFPO guard armed (CP_PERFMON_CNTL=STOP_COUNTING blocks inter-frame power off)");
